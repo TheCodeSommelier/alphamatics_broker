@@ -60,9 +60,16 @@ async fn process_socket(
 
     Span::current().record("imei", imei.as_str());
 
-    let make = match units.get_unit_make(&imei) {
-        Some(make) => make,
-        None => {
+    // A lookup error closes the connection without accepting or rejecting the
+    // device; it will reconnect and be checked again.
+    let make = match units.get_unit_make(&imei).await {
+        Ok(Some(make)) => make,
+        Err(err) => {
+            // Error, not warn: this blocks new units from connecting.
+            error!(error = %err, "unit lookup failed, closing connection");
+            return Ok(());
+        }
+        Ok(None) => {
             info!("unknown IMEI, closing connection");
             return Ok(());
         }
