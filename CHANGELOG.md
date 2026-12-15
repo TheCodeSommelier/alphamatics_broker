@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [v2.6.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.4.1...v2.6.0)
+
+* Merge pull request #32 from TheCodeSommelier/fix/unit-cache-db-fallback [[6bcfd636841c81c768d63bf356152564a190c379](https://github.com/TheCodeSommelier/alphamatics_broker/commit/6bcfd636841c81c768d63bf356152564a190c379)]
+* feat: periodic check for imeis [[388d444571ae2e7761d3e31dd0a35e18573aec9c](https://github.com/TheCodeSommelier/alphamatics_broker/commit/388d444571ae2e7761d3e31dd0a35e18573aec9c)]
+* feat: add cache miss imei lookup [[b221b9821e3401b61a1d1834013e4c8531452294](https://github.com/TheCodeSommelier/alphamatics_broker/commit/b221b9821e3401b61a1d1834013e4c8531452294)]
+
+
 ## [v2.4.1](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.4.0...v2.4.1)
 
 * Merge pull request #31 from TheCodeSommelier/fix/rustls-crypto-provider [[1821d501aa9488521d711efe6b1864f315a4cf62](https://github.com/TheCodeSommelier/alphamatics_broker/commit/1821d501aa9488521d711efe6b1864f315a4cf62)]
