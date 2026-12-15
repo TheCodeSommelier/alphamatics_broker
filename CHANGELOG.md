@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [v2.4.1](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.4.0...v2.4.1)
+
+* Merge pull request #31 from TheCodeSommelier/fix/rustls-crypto-provider [[1821d501aa9488521d711efe6b1864f315a4cf62](https://github.com/TheCodeSommelier/alphamatics_broker/commit/1821d501aa9488521d711efe6b1864f315a4cf62)]
+* fix: the default tls provider for broker [[268504ac47dfbbadd0fabcd98dccf3ac82faf4ba](https://github.com/TheCodeSommelier/alphamatics_broker/commit/268504ac47dfbbadd0fabcd98dccf3ac82faf4ba)]
+
+
 ## [v2.4.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.3.1...v2.4.0)
 
 * Merge pull request #30 from TheCodeSommelier/feature/manual-trigger-to-production [[50c05b1ce6c68e7ba13ea01308781e3026ac0db3](https://github.com/TheCodeSommelier/alphamatics_broker/commit/50c05b1ce6c68e7ba13ea01308781e3026ac0db3)]
