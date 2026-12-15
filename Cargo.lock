@@ -772,6 +772,7 @@ dependencies = [
  "openssl",
  "postgres-openssl",
  "redis",
+ "rustls 0.23.40",
  "sentry",
  "serde",
  "serde_json",
