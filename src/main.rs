@@ -163,6 +163,12 @@ fn init_tracing() {
 }
 
 fn main() -> io::Result<()> {
+    // Both ring (async-nats) and aws-lc-rs (AWS SDK) are compiled in, so rustls
+    // can't pick a default provider itself; redis TLS needs one.
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .expect("install rustls crypto provider");
+
     dotenvy::dotenv().ok();
     init_tracing();
 
