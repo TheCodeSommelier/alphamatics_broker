@@ -3,7 +3,7 @@ use std::io;
 use async_nats::jetstream::Context;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    time::{Duration, timeout},
+    time::{Duration, Instant, timeout},
 };
 use tracing::{debug, error, info, warn};
 
@@ -11,7 +11,7 @@ use crate::{
     commands::{
         CommandError, CommandQueue, CommandResponsePayload, MAX_COMMAND_ATTEMPTS, QueuedCommand,
     },
-    db::UnitMake,
+    db::{UnitCache, UnitMake},
     nats::{nats_publish, nats_publish_command_response},
     rfid::RfidEnrollmentPublisher,
     units::teltonika::{
@@ -29,24 +29,59 @@ pub mod types;
 pub mod utils;
 pub mod validations;
 
+/// How often an open connection checks that its unit still exists. Devices
+/// can stay connected for days, so without this a deleted unit would keep
+/// streaming until it happened to reconnect.
+const UNIT_RECHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+/// Rate-limits the "is this unit still registered" check on a connection.
+/// Between checks it costs one clock read per socket read.
+struct UnitRecheck {
+    last: Instant,
+}
+
+impl UnitRecheck {
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+        }
+    }
+
+    /// False only when the unit is confirmed gone. A cache miss is confirmed
+    /// against the database, so a unit added since the last refresh isn't
+    /// cut off. If the database can't be reached the connection is kept.
+    async fn still_registered(&mut self, units: &UnitCache, imei: &str) -> bool {
+        if self.last.elapsed() < UNIT_RECHECK_INTERVAL {
+            return true;
+        }
+        self.last = Instant::now();
+
+        match units.get_unit_make(imei).await {
+            Ok(make) => make.is_some(),
+            Err(err) => {
+                warn!(error = %err, "unit recheck failed, keeping connection");
+                true
+            }
+        }
+    }
+}
+
+/// Accepts the device's IMEI handshake and serves the connection. Callers
+/// check the IMEI first and close the connection for unknown units.
 pub async fn teltonika_listen(
     mut socket: tokio::net::TcpStream,
-    accepted: bool,
     imei: String,
     jetstream: &Context,
     make: UnitMake,
+    units: &UnitCache,
     command_queue: CommandQueue,
     rfid_publisher: RfidEnrollmentPublisher,
 ) -> io::Result<()> {
-    teltonika_write_imei_handshake(&mut socket, accepted).await?;
-
-    if !accepted {
-        debug!("rejected IMEI, closing connection");
-        return Ok(());
-    }
+    teltonika_write_imei_handshake(&mut socket, true).await?;
 
     let mut acc: Vec<u8> = Vec::with_capacity(8192);
     let mut ready_for_commands = false;
+    let mut recheck = UnitRecheck::new();
 
     loop {
         if ready_for_commands {
@@ -121,6 +156,11 @@ pub async fn teltonika_listen(
                         return Ok(());
                     }
 
+                    if !recheck.still_registered(units, &imei).await {
+                        info!("unit no longer registered, closing connection");
+                        return Ok(());
+                    }
+
                     acc.extend_from_slice(&buf[..n]);
 
                 while let Some(frame) = try_extract_frame(&mut acc)? {
@@ -147,6 +187,11 @@ pub async fn teltonika_listen(
 
             if n == 0 {
                 debug!("device disconnected");
+                return Ok(());
+            }
+
+            if !recheck.still_registered(units, &imei).await {
+                info!("unit no longer registered, closing connection");
                 return Ok(());
             }
 

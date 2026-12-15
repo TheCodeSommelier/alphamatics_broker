@@ -17,7 +17,10 @@ use crate::{
     config::aws::secrets_manager::{self, var as config_var},
     nats::nats_connect,
     rfid::RfidEnrollmentPublisher,
-    units::teltonika::{teltonika_listen, utils::teltonika_read_imei},
+    units::teltonika::{
+        teltonika_listen,
+        utils::{teltonika_read_imei, teltonika_write_imei_handshake},
+    },
 };
 
 mod commands;
@@ -60,23 +63,32 @@ async fn process_socket(
 
     Span::current().record("imei", imei.as_str());
 
-    let make = match units.get_unit_make(&imei) {
-        Some(make) => make,
-        None => {
-            info!("unknown IMEI, closing connection");
+    // A lookup error closes the connection without accepting or rejecting the
+    // device; it will reconnect and be checked again.
+    let make = match units.get_unit_make(&imei).await {
+        Ok(Some(make)) => make,
+        Err(err) => {
+            // Error, not warn: this blocks new units from connecting.
+            error!(error = %err, "unit lookup failed, closing connection");
+            return Ok(());
+        }
+        Ok(None) => {
+            // Explicit protocol rejection; the device still retries later, so
+            // a unit registered afterwards gets in on its next attempt.
+            info!("unknown IMEI, rejecting");
+            teltonika_write_imei_handshake(&mut socket, false).await?;
             return Ok(());
         }
     };
 
     debug!(?make, "device connected");
 
-    let accepted = true;
     teltonika_listen(
         socket,
-        accepted,
         imei.to_string(),
         jetstream,
         make,
+        units,
         command_queue,
         rfid_publisher,
     )
@@ -99,6 +111,7 @@ async fn tokio_main() -> io::Result<()> {
     let addr = config_var("ADDR").unwrap_or("127.0.0.1:4001".to_string());
 
     let units = UnitCache::load(build_pool()?).await?;
+    tokio::spawn(units.clone().run_refresh());
 
     info!("connecting to NATS");
     let jetstream = nats_connect().await?;
