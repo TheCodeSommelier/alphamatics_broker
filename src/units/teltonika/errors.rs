@@ -16,17 +16,6 @@ pub enum DiscardReason {
     FutureTimestamp(FutureTimestampError),
 }
 
-impl TeltonikaFrameError {
-    pub fn ack_record_count(&self) -> Option<u8> {
-        match self {
-            Self::Parse(_) => None,
-            Self::Discarded {
-                ack_record_count, ..
-            } => Some(*ack_record_count),
-        }
-    }
-}
-
 impl fmt::Display for TeltonikaFrameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
