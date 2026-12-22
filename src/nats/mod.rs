@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use serde::Serialize;
 use std::{io, time::Duration};
 
 use async_nats::{
@@ -10,7 +11,6 @@ use crate::{
     commands::CommandResponsePayload,
     db::UnitMake,
     config::aws::secrets_manager::var as config_var,
-    units::teltonika::types::TeltonikaFrame,
 };
 
 pub async fn nats_connect() -> io::Result<jetstream::Context> {
@@ -27,7 +27,7 @@ pub async fn nats_connect() -> io::Result<jetstream::Context> {
 
 pub async fn nats_publish(
     jetstream: &Context,
-    data: &TeltonikaFrame,
+    data: &impl Serialize,
     imei: &str,
     make: UnitMake,
 ) -> io::Result<()> {

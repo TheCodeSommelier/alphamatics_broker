@@ -2,6 +2,7 @@
 pub enum UnitMake {
     Teltonika,
     Ruptela,
+    AssistentTelematics,
 }
 
 impl UnitMake {
@@ -13,6 +14,7 @@ impl UnitMake {
         match s {
             "TELTONIKA" => Some(UnitMake::Teltonika),
             "RUPTELA" => Some(UnitMake::Ruptela),
+            "ASSISTENT_TELEMATICS" => Some(UnitMake::AssistentTelematics),
             _ => None,
         }
     }
@@ -21,6 +23,7 @@ impl UnitMake {
         match self {
             UnitMake::Teltonika => "TELTONIKA",
             UnitMake::Ruptela => "RUPTELA",
+            UnitMake::AssistentTelematics => "ASSISTENT_TELEMATICS",
         }
     }
 }
