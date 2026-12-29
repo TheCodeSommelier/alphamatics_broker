@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [v2.12.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.11.0...v2.12.0)
+
+* Merge pull request #35 from TheCodeSommelier/feature/assistant-telematics-commands [[e3a76657912f1f06e350bea0d5f5a07db540eb1e](https://github.com/TheCodeSommelier/alphamatics_broker/commit/e3a76657912f1f06e350bea0d5f5a07db540eb1e)]
+* feat: add ACK to assistant telematics calls [[801052c247b0533de1bbfc119b7aba99455d2f5d](https://github.com/TheCodeSommelier/alphamatics_broker/commit/801052c247b0533de1bbfc119b7aba99455d2f5d)]
+
+
 ## [v2.11.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.10.1...v2.11.0)
 
 * Merge pull request #34 from TheCodeSommelier/feature/assistant-telematics-commands [[7890e89e069f95ccc4ad1460d6de9eef6fdb88ea](https://github.com/TheCodeSommelier/alphamatics_broker/commit/7890e89e069f95ccc4ad1460d6de9eef6fdb88ea)]
