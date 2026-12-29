@@ -7,10 +7,7 @@ use crate::units::{
     utils::Cur,
 };
 
-pub fn teltonika_parse_frame(
-    frame: &[u8],
-    imei: &str,
-) -> Result<TeltonikaFrame, TeltonikaFrameError> {
+pub fn parse_avl_frame(frame: &[u8], imei: &str) -> Result<TeltonikaFrame, TeltonikaFrameError> {
     // preamble(4) + data_len(4) + codec(1) + n1(1) + ... + n2(1) + crc(4)
     if frame.len() < 4 + 4 + 1 + 1 + 1 + 4 {
         let err = io::Error::new(io::ErrorKind::UnexpectedEof, "frame too short");

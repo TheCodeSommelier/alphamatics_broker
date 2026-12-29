@@ -3,7 +3,7 @@ use std::io::{Error, ErrorKind, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-pub async fn teltonika_read_imei(stream: &mut TcpStream) -> Result<String> {
+pub async fn read_imei(stream: &mut TcpStream) -> Result<String> {
     let mut len_buf = [0u8; 2];
     stream.read_exact(&mut len_buf).await?;
     let imei_len = u16::from_be_bytes(len_buf) as usize;
@@ -31,14 +31,14 @@ pub async fn teltonika_read_imei(stream: &mut TcpStream) -> Result<String> {
     Ok(imei)
 }
 
-pub async fn teltonika_write_imei_handshake(stream: &mut TcpStream, accepted: bool) -> Result<()> {
+pub async fn write_imei_handshake(stream: &mut TcpStream, accepted: bool) -> Result<()> {
     let b = if accepted { 0x01u8 } else { 0x00u8 };
     stream.write_all(&[b]).await?;
     stream.flush().await?;
     Ok(())
 }
 
-pub async fn teltonika_write_frame_ack(stream: &mut TcpStream, record_count: u8) -> Result<()> {
+pub async fn write_frame_ack(stream: &mut TcpStream, record_count: u8) -> Result<()> {
     let ack = (record_count as u32).to_be_bytes();
     stream.write_all(&ack).await?;
     stream.flush().await?;

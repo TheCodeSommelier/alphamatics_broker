@@ -38,7 +38,6 @@ RUN cp /opt/app/target/release/${APP_NAME} /bin/server
 # The final image uses Wolfi for a smaller, frequently-patched runtime base.
 FROM cgr.dev/chainguard/wolfi-base:latest AS final
 
-ENV ADDR="0.0.0.0:4001"
 RUN apk add --no-cache ca-certificates-bundle libcrypto3 libssl3
 
 # Create a non-privileged user that the app will run under.
@@ -48,8 +47,9 @@ USER ${UID}
 # Copy the executable from the "build" stage.
 COPY --from=build /bin/server /bin/
 
-# Expose the port that the application listens on.
-EXPOSE 4001
+# Expose the ports that the application listens on: Teltonika and Assistant
+# Telematics.
+EXPOSE 4001 4002
 
 # What the container should run when it is started.
 CMD [ "/bin/server" ]

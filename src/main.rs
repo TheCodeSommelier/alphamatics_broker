@@ -1,4 +1,3 @@
-use async_nats::jetstream::Context;
 use socket2::{SockRef, TcpKeepalive};
 use std::{
     io::{self, IsTerminal},
@@ -6,34 +5,29 @@ use std::{
 };
 use tokio::{
     net::{TcpListener, TcpStream},
-    time::{sleep, timeout},
+    task::JoinSet,
+    time::sleep,
 };
-use tracing::{Instrument, Span, debug, error, field, info, info_span, warn};
+use tracing::{Instrument, debug, error, field, info, info_span, warn};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::{
     commands::{CommandQueue, supervise_command_listener},
-    db::{UnitCache, build_pool},
     config::aws::secrets_manager::{self, var as config_var},
+    db::{UnitCache, build_pool},
     nats::nats_connect,
     rfid::RfidEnrollmentPublisher,
-    units::teltonika::{
-        teltonika_listen,
-        utils::{teltonika_read_imei, teltonika_write_imei_handshake},
-    },
+    units::{Protocol, Services},
 };
 
 mod commands;
+mod config;
 mod db;
 mod nats;
 mod redis;
 mod rfid;
 mod units;
-mod config;
 
-/// A device must send its IMEI this soon after connecting. Also bounds NLB
-/// health checks and port scanners that connect and never speak.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Backoff after a failed accept (e.g. EMFILE) instead of spinning or exiting.
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
@@ -49,50 +43,12 @@ fn enable_keepalive(socket: &TcpStream) -> io::Result<()> {
 }
 
 async fn process_socket(
-    mut socket: TcpStream,
-    units: &UnitCache,
-    jetstream: &Context,
-    command_queue: CommandQueue,
-    rfid_publisher: RfidEnrollmentPublisher,
+    socket: TcpStream,
+    protocol: Protocol,
+    services: &Services,
 ) -> io::Result<()> {
     enable_keepalive(&socket)?;
-
-    let imei = timeout(HANDSHAKE_TIMEOUT, teltonika_read_imei(&mut socket))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "timed out waiting for IMEI"))??;
-
-    Span::current().record("imei", imei.as_str());
-
-    // A lookup error closes the connection without accepting or rejecting the
-    // device; it will reconnect and be checked again.
-    let make = match units.get_unit_make(&imei).await {
-        Ok(Some(make)) => make,
-        Err(err) => {
-            // Error, not warn: this blocks new units from connecting.
-            error!(error = %err, "unit lookup failed, closing connection");
-            return Ok(());
-        }
-        Ok(None) => {
-            // Explicit protocol rejection; the device still retries later, so
-            // a unit registered afterwards gets in on its next attempt.
-            info!("unknown IMEI, rejecting");
-            teltonika_write_imei_handshake(&mut socket, false).await?;
-            return Ok(());
-        }
-    };
-
-    debug!(?make, "device connected");
-
-    teltonika_listen(
-        socket,
-        imei.to_string(),
-        jetstream,
-        make,
-        units,
-        command_queue,
-        rfid_publisher,
-    )
-    .await
+    protocol.serve(socket, services).await
 }
 
 /// Ordinary ways for a device connection to end (GSM drops, NLB health
@@ -107,8 +63,48 @@ fn log_connection_error(err: &io::Error) {
     }
 }
 
+/// Accepts connections for one protocol forever. Only a failed bind returns.
+async fn listen(addr: String, protocol: Protocol, services: Services) -> io::Result<()> {
+    let listener = TcpListener::bind(&addr).await?;
+    info!(%addr, %protocol, "broker listening");
+
+    loop {
+        let (socket, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(err) => {
+                // Usually fd exhaustion; existing connections are still fine,
+                // so back off and keep serving rather than taking them down.
+                error!(error = %err, %protocol, "accept failed");
+                sleep(ACCEPT_ERROR_BACKOFF).await;
+                continue;
+            }
+        };
+        let services = services.clone();
+        let span = info_span!("connection", %protocol, %peer, imei = field::Empty);
+
+        tokio::spawn(
+            async move {
+                if let Err(err) = process_socket(socket, protocol, &services).await {
+                    log_connection_error(&err);
+                }
+            }
+            .instrument(span),
+        );
+    }
+}
+
 async fn tokio_main() -> io::Result<()> {
-    let addr = config_var("ADDR").unwrap_or("127.0.0.1:4001".to_string());
+    // One listener per protocol; add a line here when a new one is added.
+    let listeners = [
+        (
+            Protocol::Teltonika,
+            config_var("TELTONIKA_ADDR").unwrap_or("0.0.0.0:4001".to_string()),
+        ),
+        (
+            Protocol::AssistantTelematics,
+            config_var("ASSISTANT_TELEMATICS_ADDR").unwrap_or("0.0.0.0:4002".to_string()),
+        ),
+    ];
 
     let units = UnitCache::load(build_pool()?).await?;
     tokio::spawn(units.clone().run_refresh());
@@ -124,42 +120,23 @@ async fn tokio_main() -> io::Result<()> {
         command_queue.clone(),
     ));
 
-    let listener = TcpListener::bind(&addr).await?;
-    info!(%addr, "broker listening");
+    let services = Services {
+        units,
+        jetstream,
+        command_queue,
+        rfid_publisher,
+    };
 
-    loop {
-        let (socket, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(err) => {
-                // Usually fd exhaustion; existing connections are still fine,
-                // so back off and keep serving rather than taking them down.
-                error!(error = %err, "accept failed");
-                sleep(ACCEPT_ERROR_BACKOFF).await;
-                continue;
-            }
-        };
-        let units = units.clone();
-        let jetstream = jetstream.clone();
-        let command_queue = command_queue.clone();
-        let rfid_publisher = rfid_publisher.clone();
-        let span = info_span!("connection", %peer, imei = field::Empty);
+    let mut tasks = JoinSet::new();
+    for (protocol, addr) in listeners {
+        tasks.spawn(listen(addr, protocol, services.clone()));
+    }
 
-        tokio::spawn(
-            async move {
-                if let Err(err) = process_socket(
-                    socket,
-                    &units,
-                    &jetstream,
-                    command_queue,
-                    rfid_publisher,
-                )
-                .await
-                {
-                    log_connection_error(&err);
-                }
-            }
-            .instrument(span),
-        );
+    // Listeners only return on a bind failure; stop the broker if any does.
+    match tasks.join_next().await {
+        Some(Ok(result)) => result,
+        Some(Err(err)) => Err(io::Error::other(err)),
+        None => Ok(()),
     }
 }
 

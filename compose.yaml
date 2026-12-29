@@ -15,5 +15,6 @@ services:
       NATS_TELEMATICS_MAX_BYTES: "${NATS_TELEMATICS_MAX_BYTES:?Set NATS_TELEMATICS_MAX_BYTES}"
       NATS_COMMANDS_MAX_BYTES: "${NATS_COMMANDS_MAX_BYTES:?Set NATS_COMMANDS_MAX_BYTES}"
     ports:
-      - "4001:4001"
+      - "4001:4001" # Teltonika
+      - "4002:4002" # Assistant Telematics
     restart: unless-stopped

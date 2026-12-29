@@ -82,9 +82,9 @@ lt_id="$(jq -r '.LaunchTemplate.LaunchTemplateId // empty' <<< "$asg")"
 lt_source="$(jq -r '.LaunchTemplate.Version // empty' <<< "$asg")"
 [[ -n "$lt_id" && -n "$lt_source" ]] || fail 'ASG must use a direct launch template'
 
-target_group="$(jq -r '.TargetGroupARNs[0] // empty' <<< "$asg")"
-[[ -n "$target_group" && "$(jq -r '.TargetGroupARNs | length' <<< "$asg")" -eq 1 ]] ||
-  fail 'ASG must have exactly one target group'
+# One target group per protocol port; which ports are allowed is checked below.
+mapfile -t target_groups < <(jq -r '.TargetGroupARNs[]?' <<< "$asg")
+[[ "${#target_groups[@]}" -gt 0 ]] || fail 'ASG has no target group'
 
 desired="$(jq -r '.DesiredCapacity' <<< "$asg")"
 [[ "$desired" -ge 1 ]] || fail 'ASG desired capacity must be at least one'
@@ -102,7 +102,9 @@ if [[ "$DEPLOY_STAGE" == staging ]]; then
   if [[ -n "$prod" ]]; then
     [[ "$ASG_NAME" != "$prod_name" ]] || fail 'Staging ASG is the production ASG'
     [[ "$lt_id" != "$(jq -r '.LaunchTemplate.LaunchTemplateId // empty' <<< "$prod")" ]] || fail 'Staging shares the production launch template'
-    [[ "$target_group" != "$(jq -r '.TargetGroupARNs[0] // empty' <<< "$prod")" ]] || fail 'Staging shares the production target group'
+    jq -e --argjson prod "$prod" \
+      '.TargetGroupARNs - ($prod.TargetGroupARNs // []) == .TargetGroupARNs' <<< "$asg" >/dev/null ||
+      fail 'Staging shares a production target group'
   fi
 fi
 
@@ -119,7 +121,7 @@ jq -e '
   ] | length == 0
 ' <<< "$refreshes" >/dev/null || fail 'An instance refresh is already running'
 
-# Check the launch template, target group, load balancer, and security groups.
+# Check the launch template, target groups, load balancer, and security groups.
 lt="$(aws ec2 describe-launch-template-versions \
   --launch-template-id "$lt_id" \
   --versions "$lt_source" \
@@ -150,33 +152,40 @@ mapfile -t instance_sgs < <(
 [[ "${#instance_sgs[@]}" -gt 0 ]] ||
   fail 'Launch template needs an explicit broker security group'
 
-tg="$(aws elbv2 describe-target-groups \
-  --target-group-arns "$target_group" \
-  --output json | jq -c '.TargetGroups[0]')"
-[[ "$(jq -r '.TargetType' <<< "$tg")" == instance &&
-   "$(jq -r '.Protocol' <<< "$tg")" == TCP &&
-   "$(jq -r '.Port' <<< "$tg")" == 4001 ]] ||
-  fail 'Target group must use instance targets and TCP:4001'
-[[ "$(jq -r '.HealthCheckProtocol' <<< "$tg")" == TCP ]] ||
-  fail 'Target group must use TCP health checks'
+# 4001 is Teltonika. 4002 is Assistant Telematics, optional so the broker can
+# be deployed before its target group is attached.
+tgs="$(aws elbv2 describe-target-groups \
+  --target-group-arns "${target_groups[@]}" \
+  --output json | jq -c '.TargetGroups')"
+jq -e '[.[].Port] | sort | . == [4001] or . == [4001, 4002]' <<< "$tgs" >/dev/null ||
+  fail 'ASG needs one target group on port 4001 and at most one more, on 4002'
+jq -e 'all(.[]; .TargetType == "instance" and .Protocol == "TCP")' <<< "$tgs" >/dev/null ||
+  fail 'Target groups must use instance targets and TCP'
+jq -e 'all(.[]; .HealthCheckProtocol == "TCP")' <<< "$tgs" >/dev/null ||
+  fail 'Target groups must use TCP health checks'
+jq -e 'all(.[]; .LoadBalancerArns | length == 1) and ([.[].LoadBalancerArns[]] | unique | length == 1)' <<< "$tgs" >/dev/null ||
+  fail 'Every target group must be used by the same load balancer'
 
-lb_arn="$(jq -r '.LoadBalancerArns[0] // empty' <<< "$tg")"
-[[ -n "$lb_arn" ]] || fail 'Target group has no load balancer'
+lb_arn="$(jq -r '.[0].LoadBalancerArns[0]' <<< "$tgs")"
 lb="$(aws elbv2 describe-load-balancers \
   --load-balancer-arns "$lb_arn" \
   --output json | jq -c '.LoadBalancers[0]')"
 [[ "$(jq -r '.Type' <<< "$lb")" == network ]] ||
-  fail 'Broker target group must use a Network Load Balancer'
+  fail 'Broker target groups must use a Network Load Balancer'
 
-aws elbv2 describe-listeners --load-balancer-arn "$lb_arn" --output json |
-  jq -e --arg tg "$target_group" '
+mapfile -t ports < <(jq -r '.[].Port' <<< "$tgs")
+listeners="$(aws elbv2 describe-listeners --load-balancer-arn "$lb_arn" --output json)"
+for port in "${ports[@]}"; do
+  jq -e --argjson port "$port" --argjson tgs "$tgs" '
+    ($tgs[] | select(.Port == $port) | .TargetGroupArn) as $tg |
     [.Listeners[] |
-      select(.Protocol == "TCP" and .Port == 4001) |
+      select(.Protocol == "TCP" and .Port == $port) |
       .DefaultActions[]? |
       select(.TargetGroupArn == $tg)
     ] | length > 0
-  ' >/dev/null ||
-  fail 'NLB has no TCP:4001 listener forwarding to the target group'
+  ' <<< "$listeners" >/dev/null ||
+    fail "NLB has no TCP:$port listener forwarding to its target group"
+done
 
 lb_sg="$(jq -r '.SecurityGroups[0] // empty' <<< "$lb")"
 [[ -n "$lb_sg" ]] || fail 'NLB needs a security group'
@@ -185,14 +194,16 @@ for sg in "${instance_sgs[@]}"; do
   permissions="$(aws ec2 describe-security-groups \
     --group-ids "$sg" \
     --output json | jq -c '.SecurityGroups[0].IpPermissions')"
-  jq -e --arg source "$lb_sg" '
-    [.[] |
-      select(.IpProtocol == "tcp" and .FromPort <= 4001 and .ToPort >= 4001) |
-      .UserIdGroupPairs[]? |
-      select(.GroupId == $source)
-    ] | length > 0
-  ' <<< "$permissions" >/dev/null ||
-    fail "Instance SG $sg does not allow TCP:4001 from NLB SG $lb_sg"
+  for port in "${ports[@]}"; do
+    jq -e --arg source "$lb_sg" --argjson port "$port" '
+      [.[] |
+        select(.IpProtocol == "tcp" and .FromPort <= $port and .ToPort >= $port) |
+        .UserIdGroupPairs[]? |
+        select(.GroupId == $source)
+      ] | length > 0
+    ' <<< "$permissions" >/dev/null ||
+      fail "Instance SG $sg does not allow TCP:$port from NLB SG $lb_sg"
+  done
 done
 
 # Combine the host bootstrap, broker Compose file, and pinned image into EC2
@@ -220,13 +231,13 @@ cd /opt/broker
 docker compose --env-file .image.env pull broker
 docker compose --env-file .image.env up -d --no-build broker
 for ((attempt=0; attempt<60; attempt++)); do
-  if (echo > /dev/tcp/127.0.0.1/4001) 2>/dev/null; then
-    echo 'Broker TCP listener is ready'
+  if (echo > /dev/tcp/127.0.0.1/4001 && echo > /dev/tcp/127.0.0.1/4002) 2>/dev/null; then
+    echo 'Broker TCP listeners are ready'
     exit 0
   fi
   sleep 5
 done
-echo 'Broker did not start listening on TCP:4001' >&2
+echo 'Broker did not start listening on TCP:4001 and TCP:4002' >&2
 exit 1
 EOF
 [[ "$(wc -c < "$user_data")" -le 16384 ]] ||
@@ -275,7 +286,25 @@ refresh_id="$(aws autoscaling start-instance-refresh \
 log "Started instance refresh $refresh_id (automatic rollback: $rollback)"
 
 # A successful refresh means the new instances were accepted by ASG. Then
-# explicitly verify that every replacement is healthy in the NLB target group.
+# explicitly verify that every replacement is healthy in every target group.
+all_targets_healthy() {
+  local ids="$1" target_group health
+  for target_group in "${target_groups[@]}"; do
+    health="$(aws elbv2 describe-target-health \
+      --target-group-arn "$target_group" \
+      --output json)"
+    jq -e --argjson ids "$ids" '
+      . as $health |
+      all($ids[];
+        . as $id |
+        [$health.TargetHealthDescriptions[] |
+          select(.Target.Id == $id and .TargetHealth.State == "healthy")
+        ] | length > 0
+      )
+    ' <<< "$health" >/dev/null || return 1
+  done
+}
+
 for ((attempt=0; attempt<225; attempt++)); do
   refresh="$(aws autoscaling describe-instance-refreshes \
     --auto-scaling-group-name "$ASG_NAME" \
@@ -309,24 +338,13 @@ for ((attempt=0; attempt<60; attempt++)); do
 
   if [[ "${#current_instances[@]}" -eq "$desired" ]]; then
     ids="$(printf '%s\n' "${current_instances[@]}" | jq -R . | jq -s .)"
-    health="$(aws elbv2 describe-target-health \
-      --target-group-arn "$target_group" \
-      --output json)"
 
-    if jq -e --argjson ids "$ids" '
-      . as $health |
-      all($ids[];
-        . as $id |
-        [$health.TargetHealthDescriptions[] |
-          select(.Target.Id == $id and .TargetHealth.State == "healthy")
-        ] | length > 0
-      )
-    ' <<< "$health" >/dev/null; then
+    if all_targets_healthy "$ids"; then
       aws autoscaling update-auto-scaling-group \
         --auto-scaling-group-name "$ASG_NAME" \
         --health-check-type ELB \
         --health-check-grace-period 600
-      log "Broker target healthy; instance refresh $refresh_id completed"
+      log "Broker targets healthy; instance refresh $refresh_id completed"
       exit 0
     fi
   fi
@@ -334,4 +352,4 @@ for ((attempt=0; attempt<60; attempt++)); do
   sleep 10
 done
 
-fail 'Refreshed broker instances did not become healthy in the NLB target group'
+fail 'Refreshed broker instances did not become healthy in every NLB target group'

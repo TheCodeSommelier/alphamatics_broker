@@ -115,8 +115,9 @@ the new GitHub workflow requires it before deploying.
 Merges to `main` are versioned automatically by `@sladg/release-utils` from
 conventional commit messages. The workflow updates `Cargo.toml`, `Cargo.lock`,
 and `CHANGELOG.md`, tags the release, creates `release/vX.Y.Z`, builds one ARM64
-image, and deploys its digest to the staging broker ASG. It waits for the NLB
-TCP:4001 target to become healthy. The broker never runs database migrations.
+image, and deploys its digest to the staging broker ASG. It waits for the
+instances to become healthy in every attached NLB target group. The broker
+never runs database migrations.
 
 Production is deployed only by manually running **Promote broker release to
 production** in GitHub Actions from `main`. Enter the healthy staged
@@ -137,8 +138,14 @@ Deploy the production backend and its Prisma migrations before promoting a
 broker release to a new production database. The broker requires the `Unit`
 table at startup and cannot create it itself.
 
-The staging broker security group must allow TCP:4001 from its NLB security
-group and egress to the NATS host on TCP:4222, PostgreSQL on TCP:5432, Redis
+Each protocol has its own port, NLB listener and target group: 4001 for
+Teltonika (required) and 4002 for Assistant Telematics (optional). Attach the
+4002 target group to an ASG only once its instances run a release that publishes
+4002. Otherwise they fail its health check and the ASG keeps replacing them,
+which also takes 4001 down. Detach it before going back to an older release.
+
+The staging broker security group must allow TCP:4001 and TCP:4002 from its NLB
+security group and egress to the NATS host on TCP:4222, PostgreSQL on TCP:5432, Redis
 on the port in the staging secret, and AWS endpoints on TCP:443. The NATS host
 security group must allow TCP:4222 from the staging broker security group.
 The production environment needs its own corresponding rules.
