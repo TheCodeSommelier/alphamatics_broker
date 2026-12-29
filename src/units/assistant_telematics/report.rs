@@ -92,9 +92,11 @@ mod ble {
     pub const KNOWN: u16 = (1 << 14) - 1;
 }
 
-/// A parsed report, as published to NATS.
+/// A parsed report. Serialized as the `vendor_data` of its newest record,
+/// which already carries the IMEI and the fix.
 #[derive(Debug, Serialize)]
 pub struct Report {
+    #[serde(skip_serializing)]
     pub imei: String,
     /// True for `-RPT`: replayed from the device's buffer.
     pub historical: bool,
@@ -111,6 +113,7 @@ pub struct Report {
     /// 0 EGPRS, 3 CAT-1, 8 unknown.
     pub network_type: Option<u8>,
     pub battery: Option<Battery>,
+    #[serde(skip_serializing)]
     pub gnss: Vec<GnssFix>,
     pub cell: Option<Cell>,
     pub neighbor_cells: Vec<Cell>,

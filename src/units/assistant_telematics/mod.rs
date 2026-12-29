@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod framing;
+mod record;
 mod report;
 
 /// Serves one connection: identifies the device from its first frame, then
@@ -145,8 +146,10 @@ impl Connection<'_> {
         }
     }
 
-    /// Publishes a report and acks it. A report that fails to parse is not
-    /// acked, so the device keeps it buffered and resends it.
+    /// Publishes a report's positions and acks it. A report that fails to
+    /// parse is not acked, so the device keeps it buffered and resends it.
+    /// One without a usable position is acked but not published, because AVL
+    /// records can't be stored without coordinates.
     async fn handle_report(&mut self, frame: Frame) -> io::Result<()> {
         let envelope = Envelope {
             imei: &frame.imei,
@@ -164,10 +167,27 @@ impl Connection<'_> {
             }
         };
 
-        nats_publish(&self.services.jetstream, &report, &self.imei, self.make).await?;
+        let record_frame = report.to_record_frame();
+        if record_frame.records.is_empty() {
+            info!(
+                serial_number = report.serial_number,
+                fixes = report.gnss.len(),
+                "report has no usable position, not publishing"
+            );
+            return self.reply("SACK", report.serial_number).await;
+        }
+
+        nats_publish(
+            &self.services.jetstream,
+            &record_frame,
+            &self.imei,
+            self.make,
+        )
+        .await?;
         debug!(
             serial_number = report.serial_number,
             fixes = report.gnss.len(),
+            records = record_frame.record_count,
             historical = report.historical,
             "report ingested"
         );

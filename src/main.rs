@@ -98,11 +98,11 @@ async fn tokio_main() -> io::Result<()> {
     let listeners = [
         (
             Protocol::Teltonika,
-            config_var("ADDR").unwrap_or("127.0.0.1:4001".to_string()),
+            config_var("TELTONIKA_ADDR").unwrap_or("0.0.0.0:4001".to_string()),
         ),
         (
             Protocol::AssistantTelematics,
-            config_var("ASSISTANT_TELEMATICS_ADDR").unwrap_or("127.0.0.1:4002".to_string()),
+            config_var("ASSISTANT_TELEMATICS_ADDR").unwrap_or("0.0.0.0:4002".to_string()),
         ),
     ];
 
