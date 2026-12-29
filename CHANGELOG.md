@@ -1,6 +1,17 @@
 # Changelog
 
 
+## [v2.10.1](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.6.0...v2.10.1)
+
+* Merge pull request #33 from TheCodeSommelier/feature/add-assistent-telematics [[e891832d1b42d491dbe417e6535dce554fd30a55](https://github.com/TheCodeSommelier/alphamatics_broker/commit/e891832d1b42d491dbe417e6535dce554fd30a55)]
+* feat: add multiple target groups to broker deployment [[2c84305bced71f487e7289ecd114420ec242b41c](https://github.com/TheCodeSommelier/alphamatics_broker/commit/2c84305bced71f487e7289ecd114420ec242b41c)]
+* feat: add secrets default so that broker doesn't fail silently && normalize the protocols output [[25adf324e5bda4e96859ec12005d2b0cf2ecaffd](https://github.com/TheCodeSommelier/alphamatics_broker/commit/25adf324e5bda4e96859ec12005d2b0cf2ecaffd)]
+* fix: wording on assistant telematics [[81cde7f49bd340778522578a5788ebacbdb3c016](https://github.com/TheCodeSommelier/alphamatics_broker/commit/81cde7f49bd340778522578a5788ebacbdb3c016)]
+* feat: add DS_STORE to .gitignore [[beacc456805d743bd929b5beea9f4b3426e314d6](https://github.com/TheCodeSommelier/alphamatics_broker/commit/beacc456805d743bd929b5beea9f4b3426e314d6)]
+* feat: add assistent telematics protocol to broker [[200e252aa7da81ac61c6c507f9baf592a1090035](https://github.com/TheCodeSommelier/alphamatics_broker/commit/200e252aa7da81ac61c6c507f9baf592a1090035)]
+* chore: refactor teltonika listeners [[8af89181c6dc5886ed6408fdb8fdff79de777143](https://github.com/TheCodeSommelier/alphamatics_broker/commit/8af89181c6dc5886ed6408fdb8fdff79de777143)]
+
+
 ## [v2.6.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.4.1...v2.6.0)
 
 * Merge pull request #32 from TheCodeSommelier/fix/unit-cache-db-fallback [[6bcfd636841c81c768d63bf356152564a190c379](https://github.com/TheCodeSommelier/alphamatics_broker/commit/6bcfd636841c81c768d63bf356152564a190c379)]
