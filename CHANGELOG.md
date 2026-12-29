@@ -1,6 +1,12 @@
 # Changelog
 
 
+## [v2.11.0](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.10.1...v2.11.0)
+
+* Merge pull request #34 from TheCodeSommelier/feature/assistant-telematics-commands [[7890e89e069f95ccc4ad1460d6de9eef6fdb88ea](https://github.com/TheCodeSommelier/alphamatics_broker/commit/7890e89e069f95ccc4ad1460d6de9eef6fdb88ea)]
+* feat: add assistant telematics commands [[12bfa015e2809898d2027d75410c1ae3975614d1](https://github.com/TheCodeSommelier/alphamatics_broker/commit/12bfa015e2809898d2027d75410c1ae3975614d1)]
+
+
 ## [v2.10.1](https://github.com/TheCodeSommelier/alphamatics_broker/compare/v2.6.0...v2.10.1)
 
 * Merge pull request #33 from TheCodeSommelier/feature/add-assistent-telematics [[e891832d1b42d491dbe417e6535dce554fd30a55](https://github.com/TheCodeSommelier/alphamatics_broker/commit/e891832d1b42d491dbe417e6535dce554fd30a55)]
