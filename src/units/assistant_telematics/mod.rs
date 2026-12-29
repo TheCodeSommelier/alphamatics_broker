@@ -159,14 +159,16 @@ impl Connection<'_> {
                 );
                 self.reply("SACK", frame.serial_number).await
             }
-            // Command replies nobody is waiting for, e.g. after a timeout.
-            // Their data can contain credentials, so it isn't logged.
+            // Command replies that don't settle a command: one part of
+            // several, or late or resent. Acked, or the device sends them
+            // again. Their data can contain credentials, so it isn't logged.
             kind => {
                 debug!(
                     kind = %String::from_utf8_lossy(kind),
-                    "ignoring frame"
+                    serial_number = frame.serial_number,
+                    "acknowledging command reply"
                 );
-                Ok(())
+                self.reply("SACK", frame.serial_number).await
             }
         }
     }

@@ -111,6 +111,11 @@ impl Connection<'_> {
 
             self.check_imei(&frame)?;
             if let Some(outcome) = pending.accept(&frame) {
+                // The command is settled even if the connection just died;
+                // failing here would send it again.
+                if let Err(err) = self.reply("SACK", frame.serial_number).await {
+                    warn!(error = %err, "failed to acknowledge command reply");
+                }
                 return Ok(outcome);
             }
             self.handle_frame(frame).await?;
