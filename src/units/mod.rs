@@ -6,7 +6,7 @@ use tracing::warn;
 
 use crate::{commands::CommandQueue, db::UnitCache, rfid::RfidEnrollmentPublisher};
 
-pub mod assistent_telematics;
+pub mod assistant_telematics;
 pub mod teltonika;
 pub mod utils;
 
@@ -67,7 +67,7 @@ pub struct Services {
 #[derive(Debug, Clone, Copy)]
 pub enum Protocol {
     Teltonika,
-    AssistentTelematics,
+    AssistantTelematics,
 }
 
 impl Protocol {
@@ -75,7 +75,7 @@ impl Protocol {
     pub async fn serve(self, socket: TcpStream, services: &Services) -> io::Result<()> {
         match self {
             Protocol::Teltonika => teltonika::listen(socket, services).await,
-            Protocol::AssistentTelematics => assistent_telematics::listen(socket, services).await,
+            Protocol::AssistantTelematics => assistant_telematics::listen(socket, services).await,
         }
     }
 }
@@ -84,7 +84,7 @@ impl fmt::Display for Protocol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Protocol::Teltonika => "teltonika",
-            Protocol::AssistentTelematics => "assistent_telematics",
+            Protocol::AssistantTelematics => "assistant_telematics",
         })
     }
 }

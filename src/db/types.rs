@@ -2,7 +2,7 @@
 pub enum UnitMake {
     Teltonika,
     Ruptela,
-    AssistentTelematics,
+    AssistantTelematics,
 }
 
 impl UnitMake {
@@ -14,7 +14,7 @@ impl UnitMake {
         match s {
             "TELTONIKA" => Some(UnitMake::Teltonika),
             "RUPTELA" => Some(UnitMake::Ruptela),
-            "ASSISTENT_TELEMATICS" => Some(UnitMake::AssistentTelematics),
+            "ASSISTANT_TELEMATICS" => Some(UnitMake::AssistantTelematics),
             _ => None,
         }
     }
@@ -23,7 +23,7 @@ impl UnitMake {
         match self {
             UnitMake::Teltonika => "TELTONIKA",
             UnitMake::Ruptela => "RUPTELA",
-            UnitMake::AssistentTelematics => "ASSISTENT_TELEMATICS",
+            UnitMake::AssistantTelematics => "ASSISTANT_TELEMATICS",
         }
     }
 }
@@ -36,5 +36,9 @@ mod tests {
     fn preserves_uppercase_subject_segments() {
         assert_eq!(UnitMake::Teltonika.as_subject_segment(), "TELTONIKA");
         assert_eq!(UnitMake::Ruptela.as_subject_segment(), "RUPTELA");
+        assert_eq!(
+            UnitMake::AssistantTelematics.as_subject_segment(),
+            "ASSISTANT_TELEMATICS"
+        );
     }
 }

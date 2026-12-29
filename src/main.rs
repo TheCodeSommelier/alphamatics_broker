@@ -101,8 +101,8 @@ async fn tokio_main() -> io::Result<()> {
             config_var("ADDR").unwrap_or("127.0.0.1:4001".to_string()),
         ),
         (
-            Protocol::AssistentTelematics,
-            config_var("ASSISTENT_TELEMATICS_ADDR").unwrap_or("127.0.0.1:4002".to_string()),
+            Protocol::AssistantTelematics,
+            config_var("ASSISTANT_TELEMATICS_ADDR").unwrap_or("127.0.0.1:4002".to_string()),
         ),
     ];
 

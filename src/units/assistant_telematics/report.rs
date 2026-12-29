@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, io};
 
 use serde::Serialize;
 
-use crate::units::{assistent_telematics::framing::read_datetime, utils::Cur};
+use crate::units::{assistant_telematics::framing::read_datetime, utils::Cur};
 
 /// `<Data Mask>` bits (`AT@GCS`).
 mod data {

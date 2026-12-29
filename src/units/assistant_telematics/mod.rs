@@ -1,4 +1,4 @@
-//! Assistent Telematics trackers (ABT110), per "ABT110 Tracker Protocol"
+//! Assistant Telematics trackers (ABT110), per "ABT110 Tracker Protocol"
 //! R1.05, section 3.
 //!
 //! There is no login message: every frame carries the IMEI, so the first
@@ -19,7 +19,7 @@ use crate::{
     nats::nats_publish,
     units::{
         HANDSHAKE_TIMEOUT, Services, UnitRecheck,
-        assistent_telematics::{
+        assistant_telematics::{
             framing::{Frame, try_extract_frame},
             report::{Envelope, parse_report},
         },
@@ -77,7 +77,7 @@ pub async fn listen(mut socket: TcpStream, services: &Services) -> io::Result<()
     connection.run().await
 }
 
-/// An identified Assistent Telematics connection.
+/// An identified Assistant Telematics connection.
 struct Connection<'a> {
     socket: TcpStream,
     /// Bytes read but not yet extracted as a complete frame.
