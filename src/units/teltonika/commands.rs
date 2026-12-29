@@ -4,13 +4,15 @@ use std::io;
 
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    time::{Duration, timeout},
+    time::timeout,
 };
 use tracing::{info, warn};
 
 use crate::{
-    commands::{CommandError, CommandResponsePayload, MAX_COMMAND_ATTEMPTS, QueuedCommand},
-    nats::nats_publish_command_response,
+    commands::{
+        CommandError, QueuedCommand,
+        delivery::{complete_command, fail_command, next_command},
+    },
     units::teltonika::{
         Connection,
         codec12::{build_command_frame, parse_response_frame},
@@ -18,42 +20,18 @@ use crate::{
     },
 };
 
-/// Used when a queued command doesn't set its own `timeout_ms`.
-const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
-
 impl Connection<'_> {
     /// Sends queued commands one at a time until the queue is empty.
     pub(super) async fn deliver_commands(&mut self) -> io::Result<()> {
         let services = self.services;
 
-        while let Some(mut command) = services.command_queue.peek(&self.imei).await? {
-            let rejection = if command.is_expired() {
-                Some(CommandError::Expired)
-            } else if command.attempts >= MAX_COMMAND_ATTEMPTS {
-                Some(CommandError::MaxAttempts)
-            } else {
-                None
-            };
-
-            if let Some(error) = rejection {
-                self.fail_command(&command, error).await?;
-                continue;
-            }
-
-            command.attempts += 1;
-            services.command_queue.record_attempt(&command).await?;
-
+        while let Some(command) = next_command(services, &self.imei).await? {
             match self.execute_command(&command).await {
                 Ok(Some(response)) => {
-                    nats_publish_command_response(
-                        &services.jetstream,
-                        &CommandResponsePayload::success(&command, response),
-                    )
-                    .await?;
-                    services.command_queue.remove_front(&self.imei).await?;
+                    complete_command(services, &command, response).await?;
                 }
                 Ok(None) => {
-                    self.fail_command(&command, CommandError::Timeout).await?;
+                    fail_command(services, &command, CommandError::Timeout).await?;
                     // Codec12 responses carry no request id, so a late reply
                     // would be taken as the next command's response.
                     // Reconnect to start from a clean stream.
@@ -91,12 +69,7 @@ impl Connection<'_> {
             "sent command"
         );
 
-        let response_timeout = command
-            .timeout_ms
-            .map(Duration::from_millis)
-            .unwrap_or(DEFAULT_COMMAND_TIMEOUT);
-
-        match timeout(response_timeout, self.wait_for_command_response()).await {
+        match timeout(command.response_timeout(), self.wait_for_command_response()).await {
             Ok(response) => response.map(Some),
             Err(_) => Ok(None),
         }
@@ -131,20 +104,5 @@ impl Connection<'_> {
 
             self.acc.extend_from_slice(&buf[..n]);
         }
-    }
-
-    async fn fail_command(&self, command: &QueuedCommand, error: CommandError) -> io::Result<()> {
-        warn!(request_id = %command.request_id, ?error, "command failed");
-
-        nats_publish_command_response(
-            &self.services.jetstream,
-            &CommandResponsePayload::failure(command, error),
-        )
-        .await?;
-        self.services
-            .command_queue
-            .remove_front(&command.imei)
-            .await?;
-        Ok(())
     }
 }

@@ -26,12 +26,13 @@ use crate::{
     },
 };
 
+mod commands;
 mod framing;
 mod record;
 mod report;
 
 /// Serves one connection: identifies the device from its first frame, then
-/// publishes its reports and acknowledges them.
+/// acknowledges and publishes its reports and delivers queued commands.
 pub async fn listen(mut socket: TcpStream, services: &Services) -> io::Result<()> {
     let mut acc = Vec::with_capacity(4096);
 
@@ -90,9 +91,28 @@ struct Connection<'a> {
 }
 
 impl Connection<'_> {
+    /// Handles frames until the device disconnects. Queued commands are sent
+    /// as soon as they arrive, except after one timed out: then the next
+    /// waits until the device is heard from again.
     async fn run(mut self) -> io::Result<()> {
+        let services = self.services;
+        let mut ready_for_commands = true;
+
         loop {
-            let Some(frame) = read_frame(&mut self.socket, &mut self.acc).await? else {
+            if ready_for_commands {
+                ready_for_commands = self.deliver_commands().await?;
+            }
+
+            // `read_frame` keeps partial frames in `acc`, so it is safe to
+            // cancel when a command arrives.
+            let frame = tokio::select! {
+                frame = read_frame(&mut self.socket, &mut self.acc) => frame?,
+                wait = services.command_queue.wait_for_command(&self.imei), if ready_for_commands => {
+                    wait?;
+                    continue;
+                }
+            };
+            let Some(frame) = frame else {
                 debug!("device disconnected");
                 return Ok(());
             };
@@ -107,16 +127,22 @@ impl Connection<'_> {
             }
 
             self.handle_frame(frame).await?;
+            ready_for_commands = true;
         }
     }
 
-    async fn handle_frame(&mut self, frame: Frame) -> io::Result<()> {
+    fn check_imei(&self, frame: &Frame) -> io::Result<()> {
         if frame.imei != self.imei {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("frame from IMEI {} on this connection", frame.imei),
             ));
         }
+        Ok(())
+    }
+
+    async fn handle_frame(&mut self, frame: Frame) -> io::Result<()> {
+        self.check_imei(&frame)?;
 
         match frame.kind() {
             b"RPT" => self.handle_report(frame).await,
@@ -133,12 +159,11 @@ impl Connection<'_> {
                 );
                 self.reply("SACK", frame.serial_number).await
             }
-            // Replies to configuration and query commands, which the broker
-            // doesn't send yet.
+            // Command replies nobody is waiting for, e.g. after a timeout.
+            // Their data can contain credentials, so it isn't logged.
             kind => {
                 debug!(
                     kind = %String::from_utf8_lossy(kind),
-                    data = %String::from_utf8_lossy(&frame.data),
                     "ignoring frame"
                 );
                 Ok(())
