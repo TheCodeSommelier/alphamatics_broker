@@ -3,7 +3,7 @@
 When you're ready, start your application by running:
 `docker compose up --build`.
 
-Your application will be available at http://localhost:4001.
+The broker listens on TCP port 4001 (Teltonika) and 4002 (Assistant Telematics).
 
 ### Deploying your application to the cloud
 

@@ -47,8 +47,9 @@ USER ${UID}
 # Copy the executable from the "build" stage.
 COPY --from=build /bin/server /bin/
 
-# Expose the port that the application listens on.
-EXPOSE 4001
+# Expose the ports that the application listens on: Teltonika and Assistant
+# Telematics.
+EXPOSE 4001 4002
 
 # What the container should run when it is started.
 CMD [ "/bin/server" ]
